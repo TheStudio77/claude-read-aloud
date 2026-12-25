@@ -1,0 +1,35 @@
+# The author of every new commit and pull request is a person: no AI co-author trailer, no "Generated with ..." footer,
+# no AI author or committer. Mentioning Claude in a message is fine.
+name: authorship
+on:
+  push:
+    branches: ['**']
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+permissions:
+  contents: read
+jobs:
+  authorship:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: No AI in the git metadata
+        env:
+          BEFORE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          DEFAULT: origin/${{ github.event.repository.default_branch }}
+          TEXT: "${{ github.event.pull_request.title }}\n\n${{ github.event.pull_request.body }}"
+        run: |
+          # a new branch or a push --force: the old commit is not here — compare with the default branch
+          git cat-file -e "$BEFORE^{commit}" 2>/dev/null || BEFORE=$DEFAULT
+          ai='claude|anthropic|copilot|chat-?gpt|openai|gemini|codex|cursor|devin|aider|windsurf'
+          bad="^[[:space:]]*(([a-z]+-)+(by|with)|(x-)?ai(-[a-z]+)+):.*\b($ai)\b|(generated|created|written|made|authored) (with|by|using|via) \[?($ai)\b|noreply@anthropic\.com|^(Author|Committer): ($ai)\b"
+          if { git log --format='Author: %an <%ae>%nCommitter: %cn <%ce>%n%B' "$BEFORE..$HEAD"; printf '%s\n' "$TEXT"; } | grep -niE "$bad"; then
+            echo '::error::AI in the git metadata — remove the trailer or footer above'
+            exit 1
+          fi
+          echo "Commits checked: $(git rev-list --count "$BEFORE..$HEAD")"
